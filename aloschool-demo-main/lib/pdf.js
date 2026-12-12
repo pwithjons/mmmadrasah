@@ -944,4 +944,77 @@ function streamDonationReceipt(stream, { schoolName, logoDataUrl, donation }) {
   doc.end();
 }
 
-module.exports = { streamProgressCard, streamAllProgressCards, streamAdmissionForm, streamRoutinePDF, streamFeeReceipt, streamDonationReceipt, streamTransferCertificate, streamCharacterCertificate, getGrade, fontsAvailable, periodOrdinal };
+// হিফজুল কুরআন খতম সনদ — A4 landscape, সবুজ দ্বি-বর্ডার। সনদ নম্বর রেকর্ড তৈরির সময়ই ঠিক হয়,
+// তাই যতবার ডাউনলোড হোক একই নম্বর থাকে।
+function streamKhatmCertificate(stream, { schoolName, logoDataUrl, studentName, fatherName, className, khatmDate, ustadName, headTeacher = {}, certNo, note }) {
+  stream.on("error", () => {});
+
+  const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 0 });
+  doc.pipe(stream);
+  doc.registerFont("bn", FONT_REGULAR);
+  doc.registerFont("bn-bold", FONT_BOLD);
+
+  const W = doc.page.width;
+  const H = doc.page.height;
+  const GREEN = "#047857";
+
+  doc.lineWidth(3).strokeColor(GREEN).rect(20, 20, W - 40, H - 40).stroke();
+  doc.lineWidth(1).strokeColor(GREEN).rect(29, 29, W - 58, H - 58).stroke();
+
+  let y = 52;
+  if (logoDataUrl) {
+    try {
+      const base64 = String(logoDataUrl).split(",").pop();
+      doc.image(Buffer.from(base64, "base64"), W / 2 - 28, y, { width: 56, height: 56 });
+      y += 62;
+    } catch (e) {}
+  }
+
+  doc.fillColor("#000").font("bn-bold").fontSize(22).text(schoolName || "মাদ্রাসা", 40, y, { width: W - 80, align: "center" });
+  y = doc.y + 6;
+  doc.fillColor(GREEN).font("bn-bold").fontSize(30).text("হিফজুল কুরআন খতম সনদ", 40, y, { width: W - 80, align: "center" });
+  y = doc.y + 4;
+  doc.fillColor("#555").font("bn").fontSize(11).text(`সনদ নম্বর: ${certNo}`, 40, y, { width: W - 80, align: "center" });
+
+  y = doc.y + 24;
+  doc.fillColor("#000").font("bn").fontSize(15).text("এই মর্মে সনদ প্রদান করা হচ্ছে যে,", 90, y, { width: W - 180, align: "center" });
+
+  y = doc.y + 8;
+  doc.fillColor(GREEN).font("bn-bold").fontSize(30).text(studentName, 90, y, { width: W - 180, align: "center" });
+  y = doc.y + 2;
+  const sub = [fatherName && `পিতা: ${fatherName}`, className && `বিভাগ: ${className}`].filter(Boolean).join("   |   ");
+  if (sub) {
+    doc.fillColor("#555").font("bn").fontSize(12).text(sub, 90, y, { width: W - 180, align: "center" });
+    y = doc.y;
+  }
+
+  y += 14;
+  const body =
+    `আল্লাহ তাআলার অশেষ মেহেরবানিতে ${khatmDate} তারিখে পবিত্র কুরআনুল কারীমের ত্রিশ পারা হিফজ ` +
+    `সফলভাবে সম্পন্ন করেছে।` +
+    (ustadName ? ` তার হিফজ তত্ত্বাবধান করেছেন উস্তাদ ${ustadName}।` : "");
+  doc.fillColor("#000").font("bn").fontSize(15).lineGap(8).text(body, 90, y, { width: W - 180, align: "center" });
+
+  y = doc.y + 12;
+  doc.fillColor(GREEN).font("bn-bold").fontSize(14).text("আল্লাহ তাআলা তাকে কবুল করুন এবং কুরআন অনুযায়ী আমলের তাওফিক দান করুন। আমীন।", 90, y, { width: W - 180, align: "center" });
+  if (note) {
+    y = doc.y + 8;
+    doc.fillColor("#555").font("bn").fontSize(11).text(String(note).slice(0, 160), 90, y, { width: W - 180, align: "center" });
+  }
+
+  // স্বাক্ষর — বর্ডারের ভেতরেই রাখা হয়েছে
+  const sigY = H - 100;
+  doc.fillColor("#000").font("bn").fontSize(11);
+  doc.text("______________________", 80, sigY, { width: 220, align: "center" });
+  doc.font("bn-bold").text(ustadName || "হিফজ উস্তাদ", 80, sigY + 18, { width: 220, align: "center" });
+  doc.font("bn").fontSize(9).fillColor("#666").text("হিফজ উস্তাদ", 80, sigY + 34, { width: 220, align: "center" });
+
+  doc.fillColor("#000").font("bn").fontSize(11);
+  doc.text("______________________", W - 300, sigY, { width: 220, align: "center" });
+  doc.font("bn-bold").text(headTeacher.name || "মুহতামিম", W - 300, sigY + 18, { width: 220, align: "center" });
+  doc.font("bn").fontSize(9).fillColor("#666").text(headTeacher.designation || "মুহতামিম", W - 300, sigY + 34, { width: 220, align: "center" });
+
+  doc.end();
+}
+
+module.exports = { streamProgressCard, streamAllProgressCards, streamAdmissionForm, streamRoutinePDF, streamFeeReceipt, streamDonationReceipt, streamTransferCertificate, streamCharacterCertificate, streamKhatmCertificate, getGrade, fontsAvailable, periodOrdinal };

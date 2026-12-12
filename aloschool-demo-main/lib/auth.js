@@ -162,6 +162,13 @@ async function createTeacherSession(teacher) {
   return token;
 }
 
+// অভিভাবক সেশন: শুধু নিজের সন্তান(দের) আইডি রাখা হয়; /parent/* ছাড়া কোথাও ঢোকার অনুমতি নেই।
+async function createGuardianSession({ studentIds, activeId }) {
+  const token = crypto.randomBytes(24).toString("hex");
+  await db.set(sessionKey(token), { role: "guardian", studentIds, activeId });
+  return token;
+}
+
 async function logout(token) {
   if (token) await db.set(sessionKey(token), null);
 }
@@ -187,6 +194,13 @@ async function currentTeacher(req) {
   const session = await getSession(req);
   if (!session || session.role !== "teacher") return null;
   return { id: session.teacherId, name: session.teacherName };
+}
+
+// Returns { studentIds, activeId } for a logged-in guardian session, otherwise null.
+async function currentGuardian(req) {
+  const session = await getSession(req);
+  if (!session || session.role !== "guardian" || !Array.isArray(session.studentIds)) return null;
+  return { studentIds: session.studentIds, activeId: session.activeId };
 }
 
 // These must stay reachable even when not logged in, or nobody could ever log in.
@@ -216,7 +230,8 @@ const PUBLIC_PATHS = new Set([
 // the routine page itself was already public, but its PDF downloads
 // (all-classes and the per-class one) live one level deeper and need the
 // same open access so a guardian without a login can actually fetch them.
-const PUBLIC_PATH_PREFIXES = ["/result", "/admission", "/routine", "/verify"];
+// /parent: অভিভাবক পোর্টাল — লগইন-চেক রুটগুলো নিজেই করে (requireGuardian)।
+const PUBLIC_PATH_PREFIXES = ["/result", "/admission", "/routine", "/verify", "/parent"];
 
 async function requireAuth(req, res, next) {
   if (PUBLIC_PATHS.has(req.path)) return next();
@@ -230,6 +245,9 @@ async function requireAuth(req, res, next) {
     return res.redirect("/login");
   }
   if (!session) return res.redirect("/login");
+
+  // অভিভাবক সেশন কখনোই /parent/* এর বাইরে যেতে পারবে না (অ্যাডমিন/উস্তাদ এলাকা সম্পূর্ণ বন্ধ)।
+  if (session.role === "guardian") return res.redirect("/parent");
 
   // Teacher sessions are confined to the Teacher Panel (/teacher/*) — the
   // rest of the site (settings, backups, student management, website
@@ -260,6 +278,8 @@ function clearSessionCookie(res) {
 module.exports = {
   login,
   createTeacherSession,
+  createGuardianSession,
+  currentGuardian,
   logout,
   isAuthed,
   isAdmin,
