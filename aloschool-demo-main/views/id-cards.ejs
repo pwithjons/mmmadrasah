@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>আইডি কার্ড — <%= cls.name %></title>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Hind Siliguri", sans-serif; background: #f4f6f5; color: #14241e; padding: 16px; }
+  .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
+  .bar button { font: inherit; font-weight: 600; padding: 9px 18px; border: 0; border-radius: 8px; background: #0f5c44; color: #fff; cursor: pointer; }
+  .sheet { display: flex; flex-wrap: wrap; gap: 6mm; }
+  .id { width: 54mm; height: 86mm; background: #fff; border: 1px solid #c9d4ce; border-radius: 3mm; overflow: hidden; text-align: center; break-inside: avoid; display: flex; flex-direction: column; align-items: center; }
+  .top { width: 100%; height: 17mm; background: #0b3327; color: #fff; border-bottom: 1.2mm solid #b08a3e; display: flex; align-items: center; justify-content: center; gap: 2mm; padding: 1mm 2mm; font-size: 9pt; font-weight: 700; line-height: 1.25; }
+  .top img { width: 9mm; height: 9mm; object-fit: contain; background: #fff; border-radius: 1mm; }
+  .photo { width: 22mm; height: 27mm; margin: 2.5mm 0 1.5mm; border: 1px solid #b08a3e; object-fit: cover; }
+  .name { font-size: 10.5pt; font-weight: 700; line-height: 1.2; padding: 0 2mm; }
+  .info { font-size: 7.5pt; line-height: 1.45; }
+  .qr { width: 14mm; height: 14mm; margin-top: auto; margin-bottom: 2mm; }
+  @media print { @page { size: A4; margin: 10mm; } body { background: #fff; padding: 0; } .bar { display: none; } }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <button onclick="window.print()">প্রিন্ট বা PDF সেভ</button>
+    <a href="/students?class=<%= encodeURIComponent(cls.slug) %>">ফিরে যান</a>
+  </div>
+  <div class="sheet">
+    <% cards.forEach(function (c) { %>
+      <div class="id">
+        <div class="top">
+          <% if (settings.logoDataUrl) { %><img src="<%= settings.logoDataUrl %>" alt=""><% } %>
+          <span><%= settings.schoolName %></span>
+        </div>
+        <% if (c.s.photoDataUrl) { %><img class="photo" src="<%= c.s.photoDataUrl %>" alt=""><% } else { %><div class="photo"></div><% } %>
+        <div class="name"><%= c.s.name %></div>
+        <div class="info">
+          বিভাগ: <%= cls.name %>, রোল: <%= c.s.roll || "-" %><br>
+          রেজি: <%= c.s.registration || "-" %><br>
+          পিতা: <%= c.s.fatherName || "-" %><br>
+          মোবাইল: <%= c.s.fatherPhone || c.s.motherPhone || "-" %>
+        </div>
+        <img class="qr" src="<%= c.qr %>" alt="QR">
+      </div>
+    <% }) %>
+    <% if (!cards.length) { %><p>এই বিভাগে কোনো তালিবুল ইলম নেই।</p><% } %>
+  </div>
+</body>
+</html>

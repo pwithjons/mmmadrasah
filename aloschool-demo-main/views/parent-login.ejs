@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>অভিভাবক লগইন — <%= settings.schoolName || 'মাদ্রাসা ম্যানেজমেন্ট সিস্টেম' %></title>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+<%- include('_style') %>
+<%- include('_pwa') %>
+<%- include('_motion') %>
+</head>
+<body class="page-auth">
+  <div class="card" style="max-width: 380px; margin-top: 60px;">
+    <div class="brand-header" style="margin-bottom:16px;">
+      <% if (settings.logoDataUrl) { %>
+        <img class="brand-logo" src="<%= settings.logoDataUrl %>" alt="লোগো" />
+      <% } %>
+      <div>
+        <h1 style="margin:0; font-size:17px;"><%= settings.schoolName || 'মাদ্রাসা ম্যানেজমেন্ট সিস্টেম' %></h1>
+        <p class="sub" style="margin:2px 0 0;">👨‍👩‍👦 অভিভাবক পোর্টাল</p>
+      </div>
+    </div>
+    <p class="sub">আপনার সন্তানের সবক, হাজিরা ও বকেয়া দেখতে নিচের তথ্য দিন</p>
+    <% if (error) { %>
+      <p style="color:#b91c1c; font-size:14px; margin:0 0 12px;"><%= error %></p>
+    <% } %>
+    <form method="POST" action="/parent/login" autocomplete="off">
+      <label>সন্তানের রেজিস্ট্রেশন নম্বর</label>
+      <input type="text" name="registration" value="<%= reg %>" inputmode="numeric" required autofocus />
+      <label>ভর্তির সময় দেওয়া পিতা/মাতার মোবাইল নম্বর</label>
+      <input type="tel" name="phone" placeholder="০১৭XXXXXXXX" required />
+      <button type="submit" class="btn btn-primary btn-block">প্রবেশ করুন</button>
+    </form>
+    <p style="font-size:12px; color:#999; margin:14px 0 0; text-align:center;">
+      রেজিস্ট্রেশন নম্বর ভর্তির রশিদ বা আইডি কার্ডে পাবেন। না মিললে মাদ্রাসা অফিসে যোগাযোগ করুন।
+    </p>
+  </div>
+</body>
+</html>

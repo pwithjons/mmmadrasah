@@ -40,6 +40,7 @@
         <% } %>
       </div>
       <% if (classSlug) { %>
+        <a href="/admin/idcards/<%= encodeURIComponent(classSlug) %>" class="btn btn-primary btn-block">🪪 বিভাগের আইডি কার্ড</a>
         <a href="/students/export?class=<%= classSlug %>" class="btn btn-secondary btn-block">⬇️ বিভাগভিত্তিক ডাউনলোড</a>
       <% } %>
     <% } %>

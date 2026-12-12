@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ছাত্র স্পনসর</title>
+<%- include('_style') %>
+</head>
+<body>
+  <div class="nav"><a href="/panel">হোম</a><a href="/admin/donations">দান-অনুদান</a></div>
+  <div class="card">
+    <h1>ছাত্র স্পনসর</h1>
+    <p>মাসিক মোট অঙ্গীকার: ৳<%= total.toLocaleString("bn-BD") %></p>
+    <form method="POST" action="/admin/sponsors/add">
+      <label>তালিবুল ইলম</label>
+      <select name="studentId" required>
+        <option value="">বেছে নিন</option>
+        <% students.forEach(function (s) { %><option value="<%= s.id %>"><%= s.name %> (<%= s.className %>, রোল <%= s.roll || "-" %>)</option><% }) %>
+      </select>
+      <label>দাতার নাম</label>
+      <input type="text" name="donor" required>
+      <label>দাতার মোবাইল</label>
+      <input type="tel" name="phone">
+      <label>মাসিক পরিমাণ (টাকা)</label>
+      <input type="number" name="amount" min="1" required>
+      <button type="submit" class="btn btn-primary btn-block">স্পনসর যোগ করুন</button>
+    </form>
+  </div>
+  <div class="card">
+    <% if (!list.length) { %><p>এখনো কোনো স্পনসর যোগ করা হয়নি।</p><% } %>
+    <% list.forEach(function (x) { %>
+      <p><strong><%= x.studentName %></strong><br><%= x.donor %><%= x.phone ? ", " + x.phone : "" %>: মাসে ৳<%= x.amount.toLocaleString("bn-BD") %></p>
+      <form method="POST" action="/admin/sponsors/<%= x.id %>/delete" onsubmit="return confirm('এই স্পনসর মুছবেন?')">
+        <button type="submit" class="btn btn-danger">মুছুন</button>
+      </form>
+    <% }) %>
+  </div>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>সাপ্তাহিক রিপোর্ট</title>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+<%- include('_style') %>
+<%- include('_pwa') %>
+<style>
+  .wr-filter { display:flex; gap:8px; flex-wrap:wrap; align-items:end; }
+  .wr-filter label { margin:0 0 3px; }
+  .wr-wrap { overflow-x:auto; margin-top:14px; }
+  .wr-wrap td, .wr-wrap th { white-space:nowrap; vertical-align:middle; }
+  .wr-due { color:#b91c1c; font-weight:700; }
+  .wr-wa { background:#16a34a; color:#fff; padding:6px 12px; font-size:13px; border-radius:8px; text-decoration:none; display:inline-block; }
+  .wr-off { color:#94a3b8; font-size:12px; }
+</style>
+</head>
+<body>
+<%
+  function _n(n) { return String(n).replace(/\d/g, function (x) { return '০১২৩৪৫৬৭৮৯'[x]; }); }
+  var _crumbs = [{ label: 'হোম', href: '/panel' }, { label: 'সাপ্তাহিক রিপোর্ট' }];
+%>
+<div class="app-shell">
+  <%- include('_sidebar') %>
+  <div class="main-content">
+    <%- include('_page-head', { icon: '📨', title: 'সাপ্তাহিক রিপোর্ট', desc: 'সপ্তাহের সবক, হাজিরা ও বকেয়ার সারাংশ — এক ক্লিকে অভিভাবকের WhatsApp-এ পাঠান।', crumbs: _crumbs }) %>
+
+    <div class="card" style="max-width:1000px;">
+      <form method="GET" action="/admin/weekly-report" class="wr-filter">
+        <div>
+          <label>বিভাগ</label>
+          <select name="classSlug">
+            <% classes.forEach(function (c) { %><option value="<%= c.slug %>" <%= c.slug === classSlug ? 'selected' : '' %>><%= c.name %></option><% }) %>
+          </select>
+        </div>
+        <div><label>সপ্তাহের শেষ তারিখ</label><input type="date" name="end" value="<%= end %>" /></div>
+        <button type="submit" class="btn btn-primary" style="padding:9px 14px;">দেখুন</button>
+      </form>
+      <p style="font-size:13px; color:#64748b; margin:10px 0 0;">সময়কাল: <strong><%= from %></strong> থেকে <strong><%= end %></strong> (৭ দিন; শুক্র-শনিবার হাজিরায় গোনা হয় না)</p>
+
+      <% if (!cls) { %>
+        <p style="text-align:center; color:#64748b; padding:20px;">কোনো বিভাগ নেই।</p>
+      <% } else if (!rows.length) { %>
+        <p style="text-align:center; color:#64748b; padding:20px;">এই বিভাগে কোনো তালিবুল ইলম নেই।</p>
+      <% } else { %>
+        <div class="wr-wrap">
+          <table>
+            <thead><tr><th>রোল</th><th>নাম</th><th>সবক (দিন)</th><th>সর্বশেষ পারা</th><th>উপস্থিত</th><th>অনুপস্থিত</th><th>ছুটি</th><th>বকেয়া</th><th>পাঠান</th></tr></thead>
+            <tbody>
+              <% rows.forEach(function (r) { %>
+                <tr>
+                  <td><%= r.st.roll || '' %></td>
+                  <td><%= r.st.name %></td>
+                  <td><%= _n(r.sum.withSabaq) %>/<%= _n(r.sum.days) %></td>
+                  <td><%= r.sum.currentPara ? _n(r.sum.currentPara) : '—' %></td>
+                  <% if (r.hasAtt) { %>
+                    <td><%= _n(r.att.present) %></td><td><%= r.att.absent ? _n(r.att.absent) : '০' %></td><td><%= _n(r.att.leave) %></td>
+                  <% } else { %>
+                    <td colspan="3" class="wr-off">শিফট ঠিক করা নেই</td>
+                  <% } %>
+                  <td class="<%= r.due > 0 ? 'wr-due' : '' %>"><%= r.due > 0 ? '৳' + _n(Math.round(r.due)) : '—' %></td>
+                  <td>
+                    <% if (r.waUrl) { %>
+                      <a class="wr-wa" href="<%= r.waUrl %>" target="_blank" rel="noopener">WhatsApp</a>
+                    <% } else { %>
+                      <span class="wr-off">মোবাইল নেই</span>
+                    <% } %>
+                  </td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+        <p style="font-size:12px; color:#94a3b8; margin-top:8px;">WhatsApp বোতামে চাপলে বার্তা তৈরি হয়ে খুলবে — আপনি শুধু "Send" চাপবেন। পাঠানোর আগে বার্তাটা দেখে নিতে পারবেন।</p>
+      <% } %>
+    </div>
+  </div>
+</div>
+</body>
+</html>

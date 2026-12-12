@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>খতম ও সনদ</title>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+<%- include('_style') %>
+<%- include('_pwa') %>
+<style>
+  .kh-wrap { overflow-x:auto; margin-top:12px; }
+  .kh-wrap td, .kh-wrap th { white-space:nowrap; vertical-align:middle; }
+  .kh-err { background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; border-radius:8px; padding:8px 12px; margin-bottom:12px; font-size:14px; }
+  .kh-pdf { background:#047857; color:#fff; padding:6px 12px; font-size:13px; border-radius:8px; text-decoration:none; display:inline-block; }
+</style>
+</head>
+<body>
+<%
+  function _n(n) { return String(n).replace(/\d/g, function (x) { return '০১২৩৪৫৬৭৮৯'[x]; }); }
+  function _d(d) { try { return new Date(d + 'T00:00:00').toLocaleDateString('bn-BD', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { return d; } }
+  var _crumbs = [{ label: 'হোম', href: '/panel' }, { label: 'খতম ও সনদ' }];
+%>
+<div class="app-shell">
+  <%- include('_sidebar') %>
+  <div class="main-content">
+    <%- include('_page-head', { icon: '🎓', title: 'খতম রেকর্ড ও সনদ', desc: 'কে কবে হিফজ শেষ করল তার রেকর্ড রাখুন এবং সুন্দর PDF সনদ বের করুন।', crumbs: _crumbs }) %>
+
+    <div class="card" style="max-width:980px;">
+      <h2>নতুন খতম যোগ করুন</h2>
+      <% if (error) { %><div class="kh-err"><%= error %></div><% } %>
+      <form method="POST" action="/admin/khatm/add">
+        <label>তালিবুল ইলম</label>
+        <select name="studentId" required>
+          <option value="">বেছে নিন</option>
+          <% candidates.forEach(function (c) { %>
+            <option value="<%= c.id %>"><%= c.name %> (<%= c.className %><%= c.roll ? ', রোল ' + c.roll : '' %>) — পারা স্পর্শ: <%= _n(c.touched) %>/৩০</option>
+          <% }) %>
+        </select>
+        <label>খতমের তারিখ</label>
+        <input type="date" name="date" value="<%= today %>" required />
+        <label>হিফজ উস্তাদের নাম</label>
+        <input type="text" name="ustadName" maxlength="120" />
+        <label>বিশেষ মন্তব্য (ঐচ্ছিক, সনদে ছাপা হবে)</label>
+        <input type="text" name="note" maxlength="160" />
+        <button type="submit" class="btn btn-primary btn-block">খতম সংরক্ষণ করুন</button>
+      </form>
+      <p style="font-size:12px; color:#94a3b8; margin:8px 0 0;">"পারা স্পর্শ" দৈনিক সবকের রেকর্ড থেকে আসে — শুধু আপনাকে সিদ্ধান্তে সাহায্য করতে; ৩০ না হলেও সংরক্ষণ করা যায়।</p>
+    </div>
+
+    <div class="card" style="max-width:980px;">
+      <h2>খতম সম্পন্নকারী (<%= _n(list.length) %> জন)</h2>
+      <% if (!list.length) { %>
+        <p style="text-align:center; color:#64748b; padding:14px;">এখনো কোনো খতম লেখা হয়নি।</p>
+      <% } else { %>
+        <div class="kh-wrap">
+          <table>
+            <thead><tr><th>তারিখ</th><th>নাম</th><th>বিভাগ</th><th>উস্তাদ</th><th>সনদ নং</th><th></th><th></th></tr></thead>
+            <tbody>
+              <% list.forEach(function (k) { %>
+                <tr>
+                  <td><%= _d(k.date) %></td>
+                  <td><%= k.studentName %></td>
+                  <td><%= k.className %></td>
+                  <td><%= k.ustadName || '—' %></td>
+                  <td><%= k.certNo %></td>
+                  <td><a class="kh-pdf" href="/admin/khatm/<%= k.id %>/pdf" target="_blank">🎓 সনদ PDF</a></td>
+                  <td>
+                    <form method="POST" action="/admin/khatm/<%= k.id %>/delete" onsubmit="return confirm('এই খতম রেকর্ড মুছবেন?')" style="margin:0;">
+                      <button type="submit" class="btn btn-danger" style="padding:6px 12px; font-size:13px;">মুছুন</button>
+                    </form>
+                  </td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </div>
+  </div>
+</div>
+</body>
+</html>

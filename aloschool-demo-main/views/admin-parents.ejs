@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>অভিভাবক পোর্টাল</title>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+<%- include('_style') %>
+<%- include('_pwa') %>
+<style>
+  .ap-stats { display:grid; gap:10px; grid-template-columns:repeat(3,1fr); margin-top:12px; }
+  .ap-stat { background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:12px; text-align:center; }
+  .ap-stat .num { font-size:24px; font-weight:700; color:#047857; }
+  .ap-stat.warn { background:#fef2f2; border-color:#fecaca; }
+  .ap-stat.warn .num { color:#b91c1c; }
+  .ap-stat .lbl { font-size:12px; color:#475569; }
+  .ap-link { background:#f8fafc; border:1px dashed #94a3b8; border-radius:8px; padding:10px 12px; font-size:14px; word-break:break-all; margin-top:10px; }
+  .ap-wrap { overflow-x:auto; margin-top:12px; }
+  .ap-wrap td, .ap-wrap th { white-space:nowrap; }
+  .ap-bad { color:#b91c1c; font-weight:700; }
+</style>
+</head>
+<body>
+<%
+  function _n(n) { return String(n).replace(/\d/g, function (x) { return '০১২৩৪৫৬৭৮৯'[x]; }); }
+  var _crumbs = [{ label: 'হোম', href: '/panel' }, { label: 'অভিভাবক পোর্টাল' }];
+%>
+<div class="app-shell">
+  <%- include('_sidebar') %>
+  <div class="main-content">
+    <%- include('_page-head', { icon: '👨‍👩‍👦', title: 'অভিভাবক পোর্টাল', desc: 'অভিভাবকরা সন্তানের সবক, হাজিরা ও বকেয়া দেখতে পারবেন। লগইনের জন্য পিতা/মাতার মোবাইল নম্বর থাকা জরুরি।', crumbs: _crumbs }) %>
+
+    <div class="card" style="max-width:980px;">
+      <strong>অভিভাবকদের জানানোর লিংক:</strong>
+      <div class="ap-link" id="loginUrl"><%= loginUrl %></div>
+      <p style="font-size:13px; color:#64748b; margin:8px 0 0;">লগইন: সন্তানের রেজিস্ট্রেশন নম্বর + ভর্তির সময় দেওয়া পিতা/মাতার মোবাইল নম্বর।</p>
+      <button type="button" class="btn btn-secondary" style="margin-top:8px;" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('loginUrl').textContent.trim()).then(function(){ alert('লিংক কপি হয়েছে'); })">📋 লিংক কপি করুন</button>
+
+      <div class="ap-stats">
+        <div class="ap-stat"><div class="num"><%= _n(total) %></div><div class="lbl">মোট তালিবুল ইলম</div></div>
+        <div class="ap-stat"><div class="num"><%= _n(total - missing) %></div><div class="lbl">মোবাইল আছে (লগইন করতে পারবে)</div></div>
+        <div class="ap-stat <%= missing ? 'warn' : '' %>"><div class="num"><%= _n(missing) %></div><div class="lbl">মোবাইল নেই</div></div>
+      </div>
+      <p style="margin-top:12px;">
+        <% if (onlyMissing) { %><a class="btn btn-secondary" href="/admin/parents">সব দেখুন</a>
+        <% } else { %><a class="btn btn-secondary" href="/admin/parents?missing=1">শুধু মোবাইল-নেই তালিকা</a><% } %>
+      </p>
+
+      <div class="ap-wrap">
+        <table>
+          <thead><tr><th>বিভাগ</th><th>নাম</th><th>রোল</th><th>রেজি. নম্বর</th><th>পিতা</th><th>পিতার মোবাইল</th><th>মাতার মোবাইল</th><th>অবস্থা</th></tr></thead>
+          <tbody>
+            <% if (!shown.length) { %><tr><td colspan="8" style="text-align:center; color:#64748b;">কেউ নেই</td></tr><% } %>
+            <% shown.forEach(function (r) { %>
+              <tr>
+                <td><%= r.cls.name %></td>
+                <td><a href="/students/<%= r.cls.slug %>/<%= r.st.id %>"><%= r.st.name %></a></td>
+                <td><%= r.st.roll || '' %></td>
+                <td><%= r.st.registration || '' %></td>
+                <td><%= r.st.fatherName || '' %></td>
+                <td><%= r.st.fatherPhone || '' %></td>
+                <td><%= r.st.motherPhone || '' %></td>
+                <td><% if (!r.hasPhone) { %><span class="ap-bad">মোবাইল নেই</span><% } else if (r.siblings > 1) { %>✅ (একই নম্বরে <%= _n(r.siblings) %> জন)<% } else { %>✅<% } %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+      <p style="font-size:12px; color:#94a3b8; margin-top:8px;">মোবাইল নম্বর যোগ করতে তালিবুল ইলমের নামে ক্লিক করে প্রোফাইল এডিট করুন।</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>
