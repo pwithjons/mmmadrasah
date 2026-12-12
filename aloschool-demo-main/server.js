@@ -10,7 +10,7 @@ const backup = require("./lib/backup");
 const sms = require("./lib/sms");
 const { transferStudent, locateStudent, examRoster } = require("./lib/transfer");
 const auth = require("./lib/auth");
-const { streamProgressCard, streamAllProgressCards, streamAdmissionForm, streamRoutinePDF, streamFeeReceipt, streamDonationReceipt, streamTransferCertificate, streamCharacterCertificate, getGrade, fontsAvailable, periodOrdinal } = require("./lib/pdf");
+const { streamProgressCard, streamAllProgressCards, streamAdmissionForm, streamRoutinePDF, streamFeeReceipt, streamDonationReceipt, streamTransferCertificate, streamCharacterCertificate, streamKhatmCertificate, getGrade, fontsAvailable, periodOrdinal } = require("./lib/pdf");
 const { computeResultsRows } = require("./lib/results");
 const { qrDataUrlFor } = require("./lib/qr");
 const { buildWorkbookBuffer, parseWorkbookBuffer, pickField } = require("./lib/sheet");
@@ -28,6 +28,7 @@ const demoSeed = require("./lib/demoSeed");
 const demoLive = require("./lib/demoLive");
 const hifz = require("./lib/hifz");
 const donations = require("./lib/donations");
+const guardianLib = require("./lib/guardian");
 
 // ---------- Demo mode ----------
 // When DEMO_MODE=true (set in the environment), the whole database is
@@ -326,6 +327,317 @@ async function isTeacherStillListed(account) {
   const websiteTeachers = (await db.get("teachers")) || [];
   return websiteTeachers.some((t) => t.id === account.sourceTeacherId);
 }
+
+// ---------- অভিভাবক পোর্টাল ----------
+// লগইন: রেজিস্ট্রেশন নম্বর + পিতা/মাতার মোবাইল। শুধু নিজের সন্তানের সবক, হাজিরা ও ফি দেখা যায় (read-only)।
+const parentLoginLimit = auth.rateLimit("parent", 40);
+
+async function requireGuardian(req, res, next) {
+  const g = await auth.currentGuardian(req);
+  if (!g) return res.redirect("/parent/login");
+  req.guardian = g;
+  next();
+}
+
+app.get("/parent/login", async (req, res) => {
+  if (await auth.currentGuardian(req)) return res.redirect("/parent");
+  res.render("parent-login", { error: null, settings: await getSettings(), reg: "" });
+});
+
+app.post("/parent/login", parentLoginLimit, async (req, res) => {
+  const settings = await getSettings();
+  const reg = String(req.body.registration || "").trim().slice(0, 40);
+  const phone = String(req.body.phone || "").slice(0, 40);
+
+  const limit = guardianLib.checkBlocked(reg);
+  if (limit.blocked) {
+    return res.render("parent-login", {
+      error: `অনেকবার ভুল তথ্য দেওয়া হয়েছে — ${Math.max(1, Math.ceil(limit.remainingMs / 60000))} মিনিট পর আবার চেষ্টা করুন।`,
+      settings,
+      reg,
+    });
+  }
+  const found = await guardianLib.findForLogin(reg, phone);
+  if (!found) {
+    guardianLib.recordFail(reg);
+    // কোনটা ভুল তা আলাদা করে বলা হয় না — অন্যের তথ্য অনুমান ঠেকাতে।
+    return res.render("parent-login", { error: "রেজিস্ট্রেশন নম্বর বা মোবাইল নম্বর মিলছে না।", settings, reg });
+  }
+  guardianLib.clearFails(reg);
+  const token = await auth.createGuardianSession({ studentIds: found.ids, activeId: found.primaryId });
+  auth.setSessionCookie(res, token);
+  res.redirect("/parent");
+});
+
+app.get("/parent/logout", async (req, res) => {
+  const cookies = auth.parseCookies(req);
+  await auth.logout(cookies[auth.SESSION_COOKIE]);
+  auth.clearSessionCookie(res);
+  res.redirect("/parent/login");
+});
+
+app.get("/parent", requireGuardian, async (req, res) => {
+  const g = req.guardian;
+  const childId = g.studentIds.includes(req.query.child) ? req.query.child : g.activeId;
+
+  const children = [];
+  let current = null;
+  for (const id of g.studentIds) {
+    const f = await hifz.findStudent(id);
+    if (!f) continue;
+    children.push({ id, name: f.student.name, className: f.cls.name });
+    if (id === childId) current = f;
+  }
+  if (!current) {
+    const cookies = auth.parseCookies(req);
+    await auth.logout(cookies[auth.SESSION_COOKIE]);
+    auth.clearSessionCookie(res);
+    return res.redirect("/parent/login");
+  }
+  const { student, cls } = current;
+
+  // হাজিরা (চলতি সেশনের নির্বাচিত মাস)
+  const session = await attendance.getCurrentSession();
+  const shift = (await attendance.getSessionShifts(session))[cls.slug] || null;
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.month || "")) ? req.query.month : attendance.currentYearMonth();
+  let att = null;
+  if (shift) {
+    const rep = await attendance.computeStudentMonthlyReport(session, shift, cls.slug, [student], month);
+    att = { row: rep.rows[0] || null, days: rep.dates.length };
+  }
+
+  // সবক (শেষ ৩০ দিন + সব সময়ের সারাংশ)
+  const all = await db.hifzDailyRecords.listByStudent(student.id); // নতুন আগে
+  const today = hifz.todayStr();
+  const from = hifz.addDays(today, -29);
+  const recent = all.filter((r) => r.entry_date >= from);
+
+  // ফি / বকেয়া
+  const ledger = await fees.getLedger(student.id);
+  const balance = fees.computeBalance(ledger);
+  const entries = ledger.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 12);
+
+  res.render("parent-dashboard", {
+    settings: await getSettings(),
+    student,
+    cls,
+    children,
+    month,
+    att,
+    shift,
+    recent,
+    summary: hifz.summarize(recent),
+    overall: hifz.summarize(all),
+    lastRecord: all[0] || null,
+    khatm: ((await db.get("khatm")) || []).find((k) => k.studentId === student.id) || null,
+    RATINGS: hifz.RATINGS,
+    RATING_META: hifz.RATING_META,
+    balance,
+    entries,
+    from,
+    today,
+  });
+});
+
+// ---------- অ্যাডমিন: অভিভাবক তালিকা ও সাপ্তাহিক রিপোর্ট ----------
+const bnNum = (n) => String(n).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[d]);
+
+// কোন তালিবুল ইলমের মোবাইল নম্বর আছে/নেই — না থাকলে অভিভাবক পোর্টালে ঢুকতে পারবেন না।
+app.get("/admin/parents", async (req, res) => {
+  const classes = sortClassesForDisplay((await db.get("classlist")) || []);
+  const session = await attendance.getCurrentSession();
+  const onlyMissing = req.query.missing === "1";
+  const rows = [];
+  const phoneCount = new Map();
+  for (const cls of classes) {
+    const roster = attendance.activeRosterFor((await db.get(`students:${cls.slug}`)) || [], session);
+    for (const st of roster) {
+      const f = guardianLib.normPhone(st.fatherPhone);
+      const m = guardianLib.normPhone(st.motherPhone);
+      [f, m].filter(Boolean).forEach((p) => phoneCount.set(p, (phoneCount.get(p) || 0) + 1));
+      rows.push({ cls, st, hasPhone: Boolean(f || m) });
+    }
+  }
+  const total = rows.length;
+  const missing = rows.filter((r) => !r.hasPhone).length;
+  const shown = (onlyMissing ? rows.filter((r) => !r.hasPhone) : rows).map((r) => {
+    const p = guardianLib.normPhone(r.st.fatherPhone) || guardianLib.normPhone(r.st.motherPhone);
+    return { ...r, siblings: p ? phoneCount.get(p) : 0 };
+  });
+  res.render("admin-parents", {
+    settings: await getSettings(),
+    shown,
+    total,
+    missing,
+    onlyMissing,
+    loginUrl: `${req.protocol}://${req.get("host")}/parent/login`,
+  });
+});
+
+// সপ্তাহের (শেষ ৭ দিন) সবক + হাজিরা + বকেয়ার সারাংশ; প্রতি অভিভাবকের জন্য WhatsApp বার্তা তৈরি।
+app.get("/admin/weekly-report", async (req, res) => {
+  const settings = await getSettings();
+  const classes = sortClassesForDisplay((await db.get("classlist")) || []);
+  const classSlug = req.query.classSlug || (classes[0] && classes[0].slug) || "";
+  const cls = classes.find((c) => c.slug === classSlug) || null;
+  const end = hifz.isValidDate(req.query.end) ? req.query.end : hifz.todayStr();
+  const from = hifz.addDays(end, -6);
+
+  let rows = [];
+  if (cls) {
+    const session = await attendance.getCurrentSession();
+    const shift = (await attendance.getSessionShifts(session))[cls.slug] || null;
+    const dates = [];
+    for (let i = 0; i < 7; i++) {
+      const d = hifz.addDays(from, i);
+      if (!attendance.isWeeklyHoliday(d)) dates.push(d);
+    }
+    const attRecs = [];
+    if (shift) for (const d of dates) attRecs.push(await attendance.getStudentAttendance(session, shift, cls.slug, d));
+
+    const roster = attendance.activeRosterFor((await db.get(`students:${cls.slug}`)) || [], session)
+      .slice()
+      .sort((a, b) => String(a.roll || "").localeCompare(String(b.roll || ""), "bn", { numeric: true }));
+
+    const school = settings.schoolName || "মাদ্রাসা";
+    for (const st of roster) {
+      const all = await db.hifzDailyRecords.listByStudent(st.id);
+      const wk = all.filter((r) => r.entry_date >= from && r.entry_date <= end);
+      const sum = hifz.summarize(wk);
+      const att = { present: 0, absent: 0, leave: 0 };
+      attRecs.forEach((rec) => {
+        const v = rec && rec.records && rec.records[st.id];
+        if (v && att[v] !== undefined) att[v] += 1;
+      });
+      const due = fees.computeBalance(await fees.getLedger(st.id)).due;
+      const ratings = hifz.RATINGS.filter((r) => sum.ratingCounts[r]).map((r) => `${r} ${bnNum(sum.ratingCounts[r])}`).join(", ");
+
+      const lines = [
+        "আসসালামু আলাইকুম।",
+        `${school} — সাপ্তাহিক রিপোর্ট (${from} থেকে ${end})`,
+        `তালিবুল ইলম: ${st.name} (${cls.name})`,
+        `📖 সবক: ${bnNum(sum.withSabaq)} দিন নতুন সবক, সবক লেখা ${bnNum(sum.days)} দিন` + (all[0] ? `, সর্বশেষ পারা ${bnNum(all[0].para_no)}` : ""),
+      ];
+      if (ratings) lines.push(`মান: ${ratings}`);
+      lines.push(shift ? `🗓️ হাজিরা: উপস্থিত ${bnNum(att.present)}, অনুপস্থিত ${bnNum(att.absent)}, ছুটি ${bnNum(att.leave)}` : "🗓️ হাজিরা: তথ্য নেই");
+      lines.push(due > 0 ? `💰 বকেয়া: ৳${bnNum(Math.round(due))}` : "💰 কোনো বকেয়া নেই");
+      lines.push("জাযাকুমুল্লাহু খাইরান।");
+      const msg = lines.join("\n");
+
+      const phone = guardianLib.normPhone(st.fatherPhone) || guardianLib.normPhone(st.motherPhone);
+      rows.push({
+        st,
+        sum,
+        att,
+        due,
+        hasAtt: Boolean(shift),
+        msg,
+        waUrl: phone ? `https://wa.me/880${phone}?text=${encodeURIComponent(msg)}` : "",
+      });
+    }
+  }
+  res.render("admin-weekly-report", { settings, classes, cls, classSlug, from, end, rows });
+});
+
+// ---------- খতম রেকর্ড ও সনদ ----------
+// "khatm" কী-তে তালিকা: { id, studentId, studentName, fatherName, classSlug, className, date, ustadName, note, certNo }
+// নাম/বিভাগ রেকর্ডে কপি করে রাখা হয়, যাতে পরে ছাত্র সরালেও সনদ আবার বের করা যায়।
+async function nextKhatmNo() {
+  const year = new Date().getFullYear();
+  const counterKey = `doc-counter:khatm:${year}`;
+  const counter = ((await db.get(counterKey)) || 0) + 1;
+  await db.set(counterKey, counter);
+  return `KH-${year}-${String(counter).padStart(4, "0")}`;
+}
+
+async function sendKhatmPdf(res, rec) {
+  if (!fontsAvailable()) {
+    return res.status(500).send("বাংলা ফন্ট ফাইল খুঁজে পাওয়া যাচ্ছে না বা করাপ্ট — সার্ভারে fonts ফোল্ডার চেক করুন।");
+  }
+  const settings = await getSettings();
+  const headTeacher = findRoleTeacher((await db.get("teachers")) || [], "head") || {};
+  let khatmDate = rec.date;
+  try {
+    khatmDate = new Date(rec.date + "T00:00:00").toLocaleDateString("bn-BD", { day: "numeric", month: "long", year: "numeric" });
+  } catch (e) {}
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", contentDispositionHeader(`খতম-সনদ-${rec.studentName}`, "pdf", "inline"));
+  streamKhatmCertificate(res, {
+    schoolName: settings.schoolName,
+    logoDataUrl: settings.logoDataUrl,
+    studentName: rec.studentName,
+    fatherName: rec.fatherName,
+    className: rec.className,
+    khatmDate,
+    ustadName: rec.ustadName,
+    headTeacher,
+    certNo: rec.certNo,
+    note: rec.note,
+  });
+}
+
+app.get("/admin/khatm", async (req, res) => {
+  const list = ((await db.get("khatm")) || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const done = new Set(list.map((k) => k.studentId));
+  const candidates = [];
+  for (const st of await allStudentsWithClass()) {
+    if (done.has(st.id)) continue;
+    const recs = await db.hifzDailyRecords.listByStudent(st.id);
+    candidates.push({ ...st, touched: new Set(recs.map((r) => r.para_no)).size });
+  }
+  res.render("admin-khatm", {
+    settings: await getSettings(),
+    candidates,
+    list,
+    today: hifz.todayStr(),
+    error: req.query.error ? String(req.query.error).slice(0, 120) : "",
+  });
+});
+
+app.post("/admin/khatm/add", async (req, res) => {
+  const studentId = String(req.body.studentId || "").trim();
+  const date = db.bnToEnDigits(String(req.body.date || "")).trim();
+  const bad = (msg) => res.redirect(`/admin/khatm?error=${encodeURIComponent(msg)}`);
+  if (!hifz.isValidDate(date)) return bad("তারিখ সঠিক নয়");
+  const found = await hifz.findStudent(studentId);
+  if (!found) return bad("তালিবুল ইলম পাওয়া যায়নি");
+  const list = (await db.get("khatm")) || [];
+  if (list.some((k) => k.studentId === studentId)) return bad("এই তালিবুল ইলমের খতম আগেই লেখা আছে");
+  list.push({
+    id: shortId(),
+    studentId,
+    studentName: found.student.name,
+    fatherName: found.student.fatherName || "",
+    classSlug: found.cls.slug,
+    className: found.cls.name,
+    date,
+    ustadName: String(req.body.ustadName || "").trim().slice(0, 120),
+    note: String(req.body.note || "").trim().slice(0, 160),
+    certNo: await nextKhatmNo(),
+    createdAt: Date.now(),
+  });
+  await db.set("khatm", list);
+  res.redirect("/admin/khatm");
+});
+
+app.post("/admin/khatm/:id/delete", async (req, res) => {
+  const list = ((await db.get("khatm")) || []).filter((k) => k.id !== req.params.id);
+  await db.set("khatm", list);
+  res.redirect("/admin/khatm");
+});
+
+app.get("/admin/khatm/:id/pdf", async (req, res) => {
+  const rec = ((await db.get("khatm")) || []).find((k) => k.id === req.params.id);
+  if (!rec) return res.status(404).send("খতম রেকর্ড পাওয়া যায়নি");
+  await sendKhatmPdf(res, rec);
+});
+
+// অভিভাবক শুধু নিজের সন্তানের সনদ নামাতে পারেন।
+app.get("/parent/khatm/:id/pdf", requireGuardian, async (req, res) => {
+  const rec = ((await db.get("khatm")) || []).find((k) => k.id === req.params.id);
+  if (!rec || !req.guardian.studentIds.includes(rec.studentId)) return res.status(404).send("সনদ পাওয়া যায়নি");
+  await sendKhatmPdf(res, rec);
+});
 
 // ---------- Teacher Panel (separate login, restricted access) ----------
 app.get("/teacher/login", async (req, res) => {
@@ -2941,6 +3253,18 @@ app.post("/students/delete-class", async (req, res) => {
 
 // ---------- Student Profile (staff only — full details, not just the
 // quick roll/name/section fields shown inline in the students list) ----------
+// বিভাগের সবার আইডি কার্ড (শুধু অ্যাডমিন)। QR-এ নাম, বিভাগ, রোল ও রেজিস্ট্রেশন থাকে।
+app.get("/admin/idcards/:classSlug", async (req, res) => {
+  const classes = (await db.get("classlist")) || [];
+  const cls = classes.find((c) => c.slug === req.params.classSlug);
+  if (!cls) return res.status(404).send("বিভাগ পাওয়া যায়নি");
+  const students = (await db.get(`students:${cls.slug}`)) || [];
+  const cards = await Promise.all(
+    students.map(async (s) => ({ s, qr: await qrDataUrlFor(`${s.name}\n${cls.name}\nRoll: ${s.roll || "-"}\nReg: ${s.registration || "-"}`) }))
+  );
+  res.render("id-cards", { cls, cards, settings: await getSettings() });
+});
+
 app.get("/students/:classSlug/:id", async (req, res) => {
   const { classSlug, id } = req.params;
   const classes = (await db.get("classlist")) || [];
@@ -4855,6 +5179,43 @@ app.post("/admin/boarding/generate", async (req, res) => {
   res.redirect(
     `/admin/boarding?month=${encodeURIComponent(month)}&session=${encodeURIComponent(session)}&generated=${result.boardingCharged}&waived=${result.lillahWaived}`
   );
+});
+
+// ---------- ছাত্র স্পনসর (শুধু অ্যাডমিন) ----------
+async function allStudentsWithClass() {
+  const out = [];
+  for (const cls of sortClassesForDisplay((await db.get("classlist")) || [])) {
+    for (const s of (await db.get(`students:${cls.slug}`)) || []) out.push({ id: s.id, name: s.name, roll: s.roll, className: cls.name });
+  }
+  return out;
+}
+
+app.get("/admin/sponsors", async (req, res) => {
+  const students = await allStudentsWithClass();
+  const byId = new Map(students.map((s) => [s.id, s]));
+  const list = ((await db.get("sponsors")) || []).map((x) => ({
+    ...x,
+    studentName: byId.has(x.studentId) ? byId.get(x.studentId).name : "(ছাত্র তালিকায় নেই)",
+  }));
+  res.render("admin-sponsors", { students, list, total: list.reduce((t, x) => t + x.amount, 0) });
+});
+
+app.post("/admin/sponsors/add", async (req, res) => {
+  const studentId = (req.body.studentId || "").trim();
+  const donor = (req.body.donor || "").trim().slice(0, 120);
+  const amount = Number(req.body.amount);
+  if (studentId && donor && amount > 0) {
+    const list = (await db.get("sponsors")) || [];
+    list.push({ id: shortId(), studentId, donor, phone: (req.body.phone || "").trim().slice(0, 30), amount, createdAt: Date.now() });
+    await db.set("sponsors", list);
+  }
+  res.redirect("/admin/sponsors");
+});
+
+app.post("/admin/sponsors/:id/delete", async (req, res) => {
+  const list = (await db.get("sponsors")) || [];
+  await db.set("sponsors", list.filter((x) => x.id !== req.params.id));
+  res.redirect("/admin/sponsors");
 });
 
 app.get("/admin/donations", async (req, res) => {
